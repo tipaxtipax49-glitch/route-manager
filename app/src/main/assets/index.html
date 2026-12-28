@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Route Manager</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f3f5f8;color:#172033}
+header{height:58px;background:#101828;color:#fff;display:flex;align-items:center;padding:0 16px;font-weight:bold}
+main{height:calc(100dvh - 58px);display:flex;flex-direction:column}
+#map{flex:1;min-height:45%;z-index:1}.panel{background:#fff;padding:14px 16px;border-radius:18px 18px 0 0;box-shadow:0 -4px 20px #0001}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat{background:#f4f6fa;padding:10px;border-radius:12px;text-align:center;font-size:12px}.stat b{display:block;font-size:19px;margin-bottom:4px}
+.actions{display:flex;gap:8px;margin-top:12px}.actions button{flex:1;border:0;border-radius:10px;padding:12px;background:#246bfe;color:#fff;font-weight:bold}
+.note{font-size:12px;color:#667085;margin-top:10px;line-height:1.8}
+</style></head>
+<body><header>Route Manager</header><main><div id="map"></div><section class="panel">
+<div class="stats"><div class="stat"><b id="total">0</b>کل مقصدها</div><div class="stat"><b id="done">0</b>تحویل‌شده</div><div class="stat"><b id="cash">۰</b>دریافتی</div></div>
+<div class="actions"><button onclick="locate()">موقعیت من</button><button onclick="alert('اتصال به سرور در مرحله بعد فعال می‌شود')">همگام‌سازی</button></div>
+<div class="note">نسخه پایه: پوسته اندروید، نقشه و GPS. ورود کاربران، داده‌های مقصد و همگام‌سازی در مراحل بعد افزوده می‌شوند.</div>
+</section></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map=L.map('map').setView([35.6892,51.3890],12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+function locate(){if(!navigator.geolocation){alert('موقعیت‌یابی در دسترس نیست');return}navigator.geolocation.getCurrentPosition(p=>map.setView([p.coords.latitude,p.coords.longitude],16),()=>alert('دسترسی موقعیت داده نشد'))}
+</script></body></html>
