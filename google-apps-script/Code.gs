@@ -50,6 +50,9 @@ function getSession_(token) {
 }
 
 function listDestinations_(session) {
+  return json_({success:true,destinations:getDestinationsData_(session)});
+}
+function getDestinationsData_(session) {
   const sh=sheet_(TAB.DESTINATIONS), rows=sh.getDataRange().getValues(), out=[];
   for(let i=1;i<rows.length;i++){
     const r=rows[i];
@@ -59,7 +62,7 @@ function listDestinations_(session) {
     out.push({id:String(r[0]),latitude:Number(r[1])||0,longitude:Number(r[2])||0,customer:String(r[3]||''),phone:String(r[4]||''),address:String(r[5]||''),status:String(r[6]||'در انتظار'),driver:assigned,routeOrder:Number(r[8])||0,receivedAmount:Number(r[9])||0});
   }
   out.sort((a,b)=>(a.routeOrder||999999)-(b.routeOrder||999999));
-  return json_({success:true,destinations:out});
+  return out;
 }
 
 function updateStatus_(session,p) {
@@ -113,9 +116,8 @@ function optimizeRoute_(session,p) {
   ordered.forEach((x,i)=>sh.getRange(x.row,9).setValue(i+1));
   const trip=data.trips[0], routeId='RT-'+Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyyMMdd-HHmmss');
   sheet_(TAB.ROUTES).appendRow([routeId,session.driverId,Number(p.latitude),Number(p.longitude),Math.round(trip.distance),Math.round(trip.duration/60),new Date()]);
-  const refreshed=listDestinations_(session);
-  const result=JSON.parse(refreshed.getContent());
-  return json_({success:true,message:'ترتیب مسیر به‌روزرسانی شد.',distance:trip.distance,duration:trip.duration, destinations:result.destinations});
+  const refreshed=getDestinationsData_(session);
+  return json_({success:true,message:'ترتیب مسیر به‌روزرسانی شد.',distance:trip.distance,duration:trip.duration, destinations:refreshed});
 }
 
 function sheet_(name) {
