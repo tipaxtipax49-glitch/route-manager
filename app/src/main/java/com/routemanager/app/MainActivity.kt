@@ -57,18 +57,53 @@ class MainActivity : Activity() {
         fun post(payload: String, callbackId: String) {
             executor.execute {
                 val response = try {
-                    val connection = URL(apiUrl).openConnection() as HttpURLConnection
-                    connection.requestMethod = "POST"
-                    connection.connectTimeout = 20000
-                    connection.readTimeout = 25000
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    connection.instanceFollowRedirects = true
-                    connection.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
-                    val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
-                    val body = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
-                    connection.disconnect()
-                    body
+                    var target = URL(apiUrl)
+                    var method = "POST"
+                    var bodyText = ""
+                    var redirects = 0
+                    while (true) {
+                        val connection = (target.openConnection() as HttpURLConnection).apply {
+                            requestMethod = method
+                            connectTimeout = 20000
+                            readTimeout = 30000
+                            instanceFollowRedirects = false
+                            setRequestProperty("Accept", "application/json")
+                            if (method == "POST") {
+                                doOutput = true
+                                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                            }
+                        }
+                        if (method == "POST") {
+                            connection.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+                        }
+                        val code = connection.responseCode
+                        if (code in 300..399) {
+                            val location = connection.getHeaderField("Location")
+                            connection.disconnect()
+                            if (location.isNullOrBlank() || redirects++ >= 5) {
+                                throw Exception("تغییر مسیر پاسخ گوگل نامعتبر است (HTTP $code)")
+                            }
+                            target = URL(target, location)
+                            // Google Apps Script ContentService redirects the POST result
+                            // to a temporary googleusercontent URL; fetch that result with GET.
+                            method = "GET"
+                            continue
+                        }
+                        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                        bodyText = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                        val contentType = connection.contentType ?: ""
+                        connection.disconnect()
+                        if (code !in 200..299) {
+                            throw Exception("خطای سرور (HTTP $code): " + bodyText.take(300))
+                        }
+                        if (contentType.contains("text/html", ignoreCase = true) ||
+                            bodyText.trimStart().startsWith("<!doctype", ignoreCase = true) ||
+                            bodyText.trimStart().startsWith("<html", ignoreCase = true)) {
+                            throw Exception("گوگل به‌جای پاسخ API یک صفحه HTML فرستاد. انتشار Web App یا دسترسی POST را بررسی کنید.")
+                        }
+                        break
+                    }
+                    bodyText
                 } catch (e: Exception) {
                     JSONObject().put("success", false).put("message", e.message ?: "Network error").toString()
                 }
