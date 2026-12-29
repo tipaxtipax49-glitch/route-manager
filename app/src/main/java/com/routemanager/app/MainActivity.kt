@@ -25,7 +25,7 @@ class MainActivity : Activity() {
     private var geoOrigin: String? = null
     private lateinit var web: WebView
     private val executor = Executors.newSingleThreadExecutor()
-    private val apiUrl = "https://script.google.com/macros/s/AKfycbxPa53W5xlK8KMClWFQOx4TrcKR3sercFrSYjBFjxGc4v4pmms3KE_VoppHlFcAoLNITw/exec"
+    private val apiUrl = "https://script.google.com/macros/s/AKfycbxisgBVE63NevlKpfMEKQlYOrebvfQQ8IUJdy865dsYgSyXQu9B61KgcZFH6E6JqUI3rA/exec"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
