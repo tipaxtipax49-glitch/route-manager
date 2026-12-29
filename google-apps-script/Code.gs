@@ -105,19 +105,17 @@ function optimizeRoute_(session,p) {
   if(!items.length) return json_({success:false,message:'مقصد مختصاتی برای این کاربر وجود ندارد.'});
   if(items.length>99) return json_({success:false,message:'در هر مسیر حداکثر ۹۹ مقصد قابل پردازش است.'});
   const coords=[Number(p.longitude)+','+Number(p.latitude)].concat(items.map(x=>x.lng+','+x.lat)).join(';');
-  const url='https://router.project-osrm.org/trip/v1/driving/'+coords+'?roundtrip=false&source=first&destination=last&overview=false';
+  const url='https://router.project-osrm.org/trip/v1/driving/'+coords+'?roundtrip=false&source=first&destination=last&overview=full&geometries=geojson';
   const response=UrlFetchApp.fetch(url,{muteHttpExceptions:true});
   const data=JSON.parse(response.getContentText());
   if(data.code!=='Ok' || !data.trips || !data.trips.length) return json_({success:false,message:'سرویس مسیریابی در دسترس نیست؛ دوباره تلاش کنید.'});
-  const ordered=items.slice().sort((a,b)=>{
-    const wa=data.waypoints[a===items[0]?1:items.indexOf(a)+1], wb=data.waypoints[b===items[0]?1:items.indexOf(b)+1];
-    return (wa?wa.waypoint_index:9999)-(wb?wb.waypoint_index:9999);
-  });
+  if(!data.waypoints || data.waypoints.length !== items.length+1) return json_({success:false,message:'پاسخ سرویس مسیریابی ناقص است.'});
+  const ordered=data.waypoints.slice(1).map((w,i)=>({item:items[i],order:Number(w.waypoint_index)})).sort((a,b)=>a.order-b.order).map(x=>x.item);
   ordered.forEach((x,i)=>sh.getRange(x.row,9).setValue(i+1));
   const trip=data.trips[0], routeId='RT-'+Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyyMMdd-HHmmss');
   sheet_(TAB.ROUTES).appendRow([routeId,session.driverId,Number(p.latitude),Number(p.longitude),Math.round(trip.distance),Math.round(trip.duration/60),new Date()]);
   const refreshed=getDestinationsData_(session);
-  return json_({success:true,message:'ترتیب مسیر به‌روزرسانی شد.',distance:trip.distance,duration:trip.duration, destinations:refreshed});
+  return json_({success:true,message:'مسیر از موقعیت فعلی شما بهینه شد.',distance:trip.distance,duration:trip.duration,geometry:trip.geometry||null,destinations:refreshed});
 }
 
 function sheet_(name) {
