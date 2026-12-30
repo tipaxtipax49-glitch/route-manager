@@ -113,10 +113,11 @@ function optimizeRoute_(session,p) {
   if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||latitude < -90||latitude > 90||longitude < -180||longitude > 180)
     return json_({success:false,message:'موقعیت GPS معتبر نیست.'});
 
-  const sh=sheet_(TAB.DESTINATIONS), rows=sh.getDataRange().getValues(), pending=[];
+  const sh=sheet_(TAB.DESTINATIONS), rows=sh.getDataRange().getValues(), pending=[], seenIds={};
   for(let i=1;i<rows.length;i++){
-    const r=rows[i], assigned=String(r[7]||'').trim(), status=String(r[6]||'').trim();
-    if(!r[0] || (session.role!=='ADMIN' && assigned!==session.driverId && assigned!==session.username)) continue;
+    const r=rows[i], id=String(r[0]||'').trim(), assigned=String(r[7]||'').trim(), status=String(r[6]||'').trim();
+    if(!id || seenIds[id] || (session.role!=='ADMIN' && assigned!==session.driverId && assigned!==session.username)) continue;
+    seenIds[id]=true;
     if(status==='تحویل‌شده'||status==='تحویل شده'||status==='برگشت‌خورده'||status==='برگشت خورده') continue;
     const lat=Number(r[1]),lng=Number(r[2]);
     if(Number.isFinite(lat)&&Number.isFinite(lng)&&lat!==0&&lng!==0)
@@ -125,41 +126,52 @@ function optimizeRoute_(session,p) {
   if(!pending.length) return json_({success:false,message:'مقصد مختصاتیِ در انتظار برای این راننده وجود ندارد.'});
   if(pending.length>99) return json_({success:false,message:'در هر مسیر حداکثر ۹۹ مقصد قابل پردازش است.'});
 
-  // نزدیک‌ترین همسایه: از GPS راننده شروع می‌کنیم و هر بار نزدیک‌ترین مقصدِ باقی‌مانده را انتخاب می‌کنیم.
-  const ordered=[];
-  let current={lat:latitude,lng:longitude};
-  const remaining=pending.slice();
-  while(remaining.length){
-    let bestIndex=0, bestDistance=Infinity;
-    for(let i=0;i<remaining.length;i++){
-      const d=distanceMeters_(current.lat,current.lng,remaining[i].lat,remaining[i].lng);
-      if(d<bestDistance){bestDistance=d;bestIndex=i;}
-    }
-    const next=remaining.splice(bestIndex,1)[0];
-    ordered.push(next);
-    current=next;
-  }
-
-  ordered.forEach((item,index)=>sh.getRange(item.row,9).setValue(index+1));
-  // مسیر خیابانیِ ترتیب محاسبه‌شده را از OSRM می‌گیریم؛ در صورت قطع OSRM شماره‌گذاری همچنان ذخیره می‌شود.
-  const coordinates=[longitude+','+latitude].concat(ordered.map(x=>x.lng+','+x.lat)).join(';');
-  let geometry=null, distance=0, duration=0;
+  // ابتدا تلاش می‌کنیم ترتیب توقف‌ها را با زمان واقعی رانندگی در شبکه خیابان‌ها و کوچه‌ها بهینه کنیم.
+  // OSRM Trip با استفاده از ماتریس زمان مسیر، ترتیب بازدید را تعیین می‌کند؛ صرفاً فاصله مستقیم نیست.
+  let ordered=pending.slice(), geometry=null, distance=0, duration=0, roadOptimized=false;
+  const coordinates=[longitude+','+latitude].concat(pending.map(x=>x.lng+','+x.lat)).join(';');
   try{
-    const url='https://router.project-osrm.org/route/v1/driving/'+coordinates+'?overview=full&geometries=geojson&steps=false';
+    const url='https://router.project-osrm.org/trip/v1/driving/'+coordinates+'?roundtrip=false&source=first&destination=last&overview=full&geometries=geojson&steps=false';
     const response=UrlFetchApp.fetch(url,{muteHttpExceptions:true});
     const data=JSON.parse(response.getContentText());
-    if(response.getResponseCode()===200&&data.code==='Ok'&&data.routes&&data.routes.length){
-      geometry=data.routes[0].geometry||null;
-      distance=Number(data.routes[0].distance)||0;
-      duration=Number(data.routes[0].duration)||0;
+    if(response.getResponseCode()===200&&data.code==='Ok'&&data.trips&&data.trips.length&&data.waypoints){
+      const ranked=data.waypoints.filter(w=>Number(w.waypoint_index)>0).map(w=>({inputIndex:Number(w.input_index),order:Number(w.waypoint_index)})).sort((a,b)=>a.order-b.order);
+      if(ranked.length===pending.length){
+        ordered=ranked.map(w=>pending[w.inputIndex-1]);
+        geometry=data.trips[0].geometry||null;
+        distance=Number(data.trips[0].distance)||0;
+        duration=Number(data.trips[0].duration)||0;
+        roadOptimized=true;
+      }
     }
   }catch(err){}
+  // اگر سرویس خیابانی موقتاً در دسترس نبود، فقط برای شماره‌گذاری از نزدیک‌ترین همسایه استفاده می‌کنیم.
+  if(!roadOptimized){
+    ordered=[];
+    let current={lat:latitude,lng:longitude};
+    const remaining=pending.slice();
+    while(remaining.length){
+      let bestIndex=0,bestDistance=Infinity;
+      for(let i=0;i<remaining.length;i++){
+        const d=distanceMeters_(current.lat,current.lng,remaining[i].lat,remaining[i].lng);
+        if(d<bestDistance){bestDistance=d;bestIndex=i;}
+      }
+      const next=remaining.splice(bestIndex,1)[0];ordered.push(next);current=next;
+    }
+    const fallbackCoords=[longitude+','+latitude].concat(ordered.map(x=>x.lng+','+x.lat)).join(';');
+    try{
+      const routeUrl='https://router.project-osrm.org/route/v1/driving/'+fallbackCoords+'?overview=full&geometries=geojson&steps=false';
+      const rr=UrlFetchApp.fetch(routeUrl,{muteHttpExceptions:true}),rd=JSON.parse(rr.getContentText());
+      if(rr.getResponseCode()===200&&rd.code==='Ok'&&rd.routes&&rd.routes.length){geometry=rd.routes[0].geometry||null;distance=Number(rd.routes[0].distance)||0;duration=Number(rd.routes[0].duration)||0;}
+    }catch(err){}
+  }
+  ordered.forEach((item,index)=>sh.getRange(item.row,9).setValue(index+1));
 
   const routeId='RT-'+Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyyMMdd-HHmmss');
   sheet_(TAB.ROUTES).appendRow([routeId,session.driverId,latitude,longitude,Math.round(distance),Math.round(duration/60),new Date()]);
   return json_({
     success:true,
-    message:geometry?'مقصدها از نزدیک‌ترین به دورترین مرتب شدند.':'ترتیب نزدیک‌ترین مقصدها ثبت شد؛ مسیر خیابانی فعلاً دریافت نشد.',
+    message:roadOptimized?'ترتیب توقف‌ها بر اساس مسیر واقعی خیابان‌ها و کوچه‌ها بهینه شد.':(geometry?'مسیر خیابانی ساخته شد؛ ترتیب توقف‌ها با نزدیک‌ترین مقصد محاسبه شد.':'سرویس مسیر خیابانی پاسخ نداد؛ ترتیب تقریبی بر اساس فاصله مستقیم ثبت شد.'),
     distance:distance,
     duration:duration,
     geometry:geometry,
