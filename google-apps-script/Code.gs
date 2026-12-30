@@ -131,7 +131,7 @@ function optimizeRoute_(session,p) {
   let ordered=pending.slice(), geometry=null, distance=0, duration=0, roadOptimized=false;
   const coordinates=[longitude+','+latitude].concat(pending.map(x=>x.lng+','+x.lat)).join(';');
   try{
-    const url='https://router.project-osrm.org/trip/v1/driving/'+coordinates+'?roundtrip=false&source=first&destination=last&overview=full&geometries=geojson&steps=false';
+    const url='https://router.project-osrm.org/trip/v1/driving/'+coordinates+'?roundtrip=false&source=first&destination=any&overview=full&geometries=geojson&steps=false';
     const response=UrlFetchApp.fetch(url,{muteHttpExceptions:true});
     const data=JSON.parse(response.getContentText());
     if(response.getResponseCode()===200&&data.code==='Ok'&&data.trips&&data.trips.length&&data.waypoints){
@@ -165,7 +165,20 @@ function optimizeRoute_(session,p) {
       if(rr.getResponseCode()===200&&rd.code==='Ok'&&rd.routes&&rd.routes.length){geometry=rd.routes[0].geometry||null;distance=Number(rd.routes[0].distance)||0;duration=Number(rd.routes[0].duration)||0;}
     }catch(err){}
   }
-  ordered.forEach((item,index)=>sh.getRange(item.row,9).setValue(index+1));
+  // شماره‌گذاری یکتا برای تمام پین‌های این محدوده؛ پین‌های تحویل/برگشت‌خورده شماره خود را حفظ می‌کنند.
+  const inScope=[];
+  for(let i=1;i<rows.length;i++){
+    const r=rows[i], id=String(r[0]||'').trim(), assigned=String(r[7]||'').trim();
+    if(!id || (session.role!=='ADMIN' && assigned!==session.driverId && assigned!==session.username)) continue;
+    inScope.push({row:i+1,id,oldOrder:Number(r[8])||999999,status:String(r[6]||'').trim()});
+  }
+  const orderedRows=new Set(ordered.map(x=>x.row));
+  const completed=inScope.filter(x=>!orderedRows.has(x.row) && (['تحویل‌شده','تحویل شده','تحویل','برگشت‌خورده','برگشت خورده','عودتی'].includes(x.status)));
+  const unplanned=inScope.filter(x=>!orderedRows.has(x.row) && !completed.some(c=>c.row===x.row));
+  completed.sort((a,b)=>a.oldOrder-b.oldOrder || a.row-b.row);
+  unplanned.sort((a,b)=>a.oldOrder-b.oldOrder || a.row-b.row);
+  const allNumbered=completed.concat(ordered.map(x=>({row:x.row})),unplanned);
+  allNumbered.forEach((item,index)=>sh.getRange(item.row,9).setValue(index+1));
 
   const routeId='RT-'+Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyyMMdd-HHmmss');
   sheet_(TAB.ROUTES).appendRow([routeId,session.driverId,latitude,longitude,Math.round(distance),Math.round(duration/60),new Date()]);
